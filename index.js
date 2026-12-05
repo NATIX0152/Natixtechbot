@@ -36,8 +36,9 @@ function save() {                       // écriture groupée + atomique (pas de
   if (saveTimer) return;
   saveTimer = setTimeout(() => {
     saveTimer = null;
-    try { fs.writeFileSync(DB + '.tmp', JSON.stringify(db)); fs.renameSync(DB + '.tmp', DB); }
-    catch (e) { console.error('Sauvegarde impossible :', e.message); }
+    fs.promises.writeFile(DB + '.tmp', JSON.stringify(db))      // asynchrone : ne bloque plus la boucle d'événements
+      .then(() => fs.promises.rename(DB + '.tmp', DB))
+      .catch(e => console.error('Sauvegarde impossible :', e.message));
   }, 200);
 }
 function flushNow() { try { fs.writeFileSync(DB + '.tmp', JSON.stringify(db)); fs.renameSync(DB + '.tmp', DB); } catch {} }
@@ -193,7 +194,14 @@ async function askAI(question) {
   return (j.choices?.[0]?.message?.content || 'Pas de réponse.').slice(0, 1900);
 }
 
+let newsCache = { at: 0, text: '' };
 async function topNews() {
+  if (Date.now() - newsCache.at < 300000) return newsCache.text;   // cache 5 min : réponse instantanée
+  const text = await fetchNews();
+  newsCache = { at: Date.now(), text };
+  return text;
+}
+async function fetchNews() {
   const ids = await fetchJson('https://hacker-news.firebaseio.com/v0/topstories.json');
   const items = await Promise.all(ids.slice(0, 7).map(id => fetchJson(`https://hacker-news.firebaseio.com/v0/item/${id}.json`)));
   return items.map(i => `• [${i.title}](${i.url || `https://news.ycombinator.com/item?id=${i.id}`}) (${i.score} pts)`).join('\n');
@@ -230,7 +238,7 @@ client.once('clientReady', async () => {
   const ids = env.GUILD_ID ? [env.GUILD_ID] : [...client.guilds.cache.keys()];
   console.log(`Serveurs : ${client.guilds.cache.size}`);
   if (!client.guilds.cache.size) console.log('Le bot n\'est dans aucun serveur : invite-le avec le lien OAuth2.');
-  for (const id of ids) await register(id);
+  await Promise.all(ids.map(register));
   migrateLegacy(env.GUILD_ID || (client.guilds.cache.size === 1 ? client.guilds.cache.firstKey() : null));
   if (!env.GUILD_ID && client.guilds.cache.size > 1 && (Object.keys(db.legacy.warns).length || Object.keys(db.legacy.vips).length))
     console.warn('Anciennes données (warns/VIP) non migrées : plusieurs serveurs et GUILD_ID vide. Renseigne GUILD_ID.');
@@ -307,25 +315,28 @@ client.on('interactionCreate', async i => {
         const ok = i.commandName === 'ban' ? m.bannable : m.kickable;
         if (!ok) return i.reply({ content: 'Je ne peux pas sanctionner ce membre.', flags: MessageFlags.Ephemeral });
         const reason = opt('raison') || 'Aucune raison';
+        await i.deferReply();                          // accusé immédiat, l'action Discord se fait ensuite
         await (i.commandName === 'ban' ? m.ban({ reason }) : m.kick(reason));
         log(i.guild, `🔨 **${i.commandName}** ${m.user.tag} par ${i.user.tag} — ${reason}`);
-        return i.reply(`✅ ${m.user.tag} : ${i.commandName} (${reason})`);
+        return i.editReply(`✅ ${m.user.tag} : ${i.commandName} (${reason})`);
       }
       case 'timeout': {
         const m = target();
         if (!m?.moderatable) return i.reply({ content: 'Impossible de mute ce membre.', flags: MessageFlags.Ephemeral });
         const he = hierarchyError(i, m);
         if (he) return i.reply({ content: he, flags: MessageFlags.Ephemeral });
+        await i.deferReply();
         await m.timeout(opt('minutes') * 60000, opt('raison') || undefined);
         log(i.guild, `🔇 timeout ${m.user.tag} ${opt('minutes')} min par ${i.user.tag}`);
-        return i.reply(`🔇 ${m.user.tag} mute ${opt('minutes')} min.`);
+        return i.editReply(`🔇 ${m.user.tag} mute ${opt('minutes')} min.`);
       }
       case 'warn': {
         const u = i.options.getUser('membre');
         const tm = target();
         if (tm) { const he = hierarchyError(i, tm); if (he) return i.reply({ content: he, flags: MessageFlags.Ephemeral }); }
+        await i.deferReply();
         const r = await addWarn(i.guild, u, opt('raison'), i.user.tag);
-        return i.reply(`⚠️ ${u.tag} averti (${r.n}/${MAX_WARNS})${sanction(r)} : ${opt('raison')}`);
+        return i.editReply(`⚠️ ${u.tag} averti (${r.n}/${MAX_WARNS})${sanction(r)} : ${opt('raison')}`);
       }
       case 'warnings': {
         const u = i.options.getUser('membre');
@@ -337,9 +348,10 @@ client.on('interactionCreate', async i => {
       }
       case 'clear': {
         const want = opt('nombre');
+        await i.deferReply({ flags: MessageFlags.Ephemeral });
         const d = await i.channel.bulkDelete(want, true);
-        return i.reply({ content: `🧹 ${d.size} message(s) supprimé(s).` +
-          (d.size < want ? '\nLes autres ont plus de 14 jours : Discord ne permet pas de les supprimer en masse.' : ''), flags: MessageFlags.Ephemeral });
+        return i.editReply({ content: `🧹 ${d.size} message(s) supprimé(s).` +
+          (d.size < want ? '\nLes autres ont plus de 14 jours : Discord ne permet pas de les supprimer en masse.' : '') });
       }
       case 'vip': {
         const e = new EmbedBuilder().setTitle('⭐ VIP').setColor(0xf1c40f)
@@ -356,19 +368,21 @@ client.on('interactionCreate', async i => {
         const m = target();
         if (!m) return i.reply({ content: 'Membre introuvable.', flags: MessageFlags.Ephemeral });
         const days = opt('jours') || 30;
+        await i.deferReply();
         const gv = (db.vips[i.guild.id] ||= {});
         gv[m.id] = Math.max(gv[m.id] || 0, Date.now()) + days * 86400000;
         save();
         if (env.VIP_ROLE_ID) await m.roles.add(env.VIP_ROLE_ID).catch(() => {});
         log(i.guild, `⭐ VIP +${days}j pour ${m.user.tag} par ${i.user.tag}`);
-        return i.reply(`⭐ ${m.user.tag} est VIP pour ${days} jours.`);
+        return i.editReply(`⭐ ${m.user.tag} est VIP pour ${days} jours.`);
       }
       case 'vip-revoke': {
         const m = target();
         if (!m) return i.reply({ content: 'Membre introuvable.', flags: MessageFlags.Ephemeral });
+        await i.deferReply();
         delete db.vips[i.guild.id]?.[m.id]; save();
         if (env.VIP_ROLE_ID) await m.roles.remove(env.VIP_ROLE_ID).catch(() => {});
-        return i.reply(`VIP retiré à ${m.user.tag}.`);
+        return i.editReply(`VIP retiré à ${m.user.tag}.`);
       }
       case 'antilink': {
         const st = (db.settings[i.guild.id] ||= {});
@@ -455,7 +469,6 @@ client.on('interactionCreate', async i => {
       case 'stats': {
         await i.deferReply();
         const g = i.guild;
-        await g.members.fetch().catch(() => {});
         const members = g.members.cache;
         const bots = members.filter(m => m.user.bot).size;
         const ch = g.channels.cache;

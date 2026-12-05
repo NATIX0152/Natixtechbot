@@ -22,6 +22,7 @@ db.settings ||= {};
 db.polls ||= [];
 db.tickets ||= {};
 db.rr ||= {};          // rôles par réaction : guildId -> messageId -> emoji -> roleId
+db.giveaways ||= [];   // concours : { gid, cid, mid, at, prize, winners }
 db.reminders ||= [];   // rappels : { uid, cid, at, text }
 db.legacy ||= { warns: {}, vips: {} };
 // migration : anciens formats globaux (userId -> ...) => par serveur (guildId -> userId -> ...)
@@ -173,6 +174,34 @@ const commands = [
   new SlashCommandBuilder().setName('roleinfo').setDescription('Infos sur un rôle')
     .addRoleOption(o => o.setName('role').setDescription('Rôle').setRequired(true)),
   new SlashCommandBuilder().setName('serverinfo').setDescription('Infos détaillées du serveur'),
+  new SlashCommandBuilder().setName('giveaway').setDescription('Lancer un concours (réaction 🎉)')
+    .addIntegerOption(o => o.setName('minutes').setDescription('Durée en minutes').setRequired(true).setMinValue(1).setMaxValue(43200))
+    .addStringOption(o => o.setName('lot').setDescription('Ce qu\'on gagne').setRequired(true).setMaxLength(200))
+    .addIntegerOption(o => o.setName('gagnants').setDescription('Nombre de gagnants (1 par défaut)').setMinValue(1).setMaxValue(10))
+    .setDefaultMemberPermissions(MOD.ManageGuild),
+  new SlashCommandBuilder().setName('addrole').setDescription('Donner un rôle à un membre')
+    .addUserOption(o => o.setName('membre').setDescription('Membre').setRequired(true))
+    .addRoleOption(o => o.setName('role').setDescription('Rôle').setRequired(true))
+    .setDefaultMemberPermissions(MOD.ManageRoles),
+  new SlashCommandBuilder().setName('removerole').setDescription('Retirer un rôle à un membre')
+    .addUserOption(o => o.setName('membre').setDescription('Membre').setRequired(true))
+    .addRoleOption(o => o.setName('role').setDescription('Rôle').setRequired(true))
+    .setDefaultMemberPermissions(MOD.ManageRoles),
+  new SlashCommandBuilder().setName('nick').setDescription('Changer le pseudo d\'un membre')
+    .addUserOption(o => o.setName('membre').setDescription('Membre').setRequired(true))
+    .addStringOption(o => o.setName('pseudo').setDescription('Nouveau pseudo (vide = réinitialiser)').setMaxLength(32))
+    .setDefaultMemberPermissions(MOD.ManageNicknames),
+  new SlashCommandBuilder().setName('announce').setDescription('Poster une annonce (embed) dans ce salon')
+    .addStringOption(o => o.setName('titre').setDescription('Titre').setRequired(true).setMaxLength(200))
+    .addStringOption(o => o.setName('texte').setDescription('Contenu').setRequired(true).setMaxLength(3500))
+    .setDefaultMemberPermissions(MOD.ManageMessages),
+  new SlashCommandBuilder().setName('suggest').setDescription('Proposer une idée (vote 👍 / 👎)')
+    .addStringOption(o => o.setName('idee').setDescription('Ton idée').setRequired(true).setMaxLength(1000)),
+  new SlashCommandBuilder().setName('dice').setDescription('Lancer un dé')
+    .addIntegerOption(o => o.setName('faces').setDescription('Nombre de faces (6 par défaut)').setMinValue(2).setMaxValue(1000)),
+  new SlashCommandBuilder().setName('coinflip').setDescription('Pile ou face'),
+  new SlashCommandBuilder().setName('8ball').setDescription('Pose une question à la boule magique')
+    .addStringOption(o => o.setName('question').setDescription('Ta question').setRequired(true).setMaxLength(200)),
 ].map(c => c.toJSON());
 
 // ---------- helpers ----------
@@ -686,6 +715,59 @@ client.on('interactionCreate', async i => {
             { name: 'Vérification', value: String(g.verificationLevel), inline: true },
           );
         return i.reply({ embeds: [e] });
+      }
+      case 'giveaway': {
+        const at = Date.now() + opt('minutes') * 60000, n = opt('gagnants') || 1;
+        const msg = await i.channel.send({ embeds: [new EmbedBuilder().setTitle('🎉 CONCOURS 🎉').setColor(0xe91e63)
+          .setDescription(`**${opt('lot')}**\n\nRéagis avec 🎉 pour participer !\nFin : <t:${Math.floor(at / 1000)}:R> · ${n} gagnant(s)`)
+          .setFooter({ text: `Organisé par ${i.user.tag}` })] });
+        await msg.react('🎉').catch(() => {});
+        db.giveaways.push({ gid: i.guild.id, cid: i.channelId, mid: msg.id, at, prize: opt('lot'), winners: n }); save();
+        return i.reply({ content: 'Concours lancé ✅', flags: MessageFlags.Ephemeral });
+      }
+      case 'addrole': case 'removerole': {
+        const m = target(), role = i.options.getRole('role');
+        if (!m) return i.reply({ content: 'Membre introuvable.', flags: MessageFlags.Ephemeral });
+        const me = i.guild.members.me, owner = i.user.id === i.guild.ownerId;
+        if (role.managed || role.id === i.guild.id || role.position >= me.roles.highest.position)
+          return i.reply({ content: 'Je ne peux pas gérer ce rôle (géré, @everyone ou au-dessus du mien).', flags: MessageFlags.Ephemeral });
+        if (!owner && role.position >= i.member.roles.highest.position)
+          return i.reply({ content: 'Ce rôle est égal ou supérieur au tien.', flags: MessageFlags.Ephemeral });
+        if (!owner && role.permissions.has(MOD.Administrator))
+          return i.reply({ content: 'Seul le propriétaire peut gérer un rôle administrateur.', flags: MessageFlags.Ephemeral });
+        await i.deferReply();
+        const add = i.commandName === 'addrole';
+        await m.roles[add ? 'add' : 'remove'](role, `Par ${i.user.tag}`);
+        log(i.guild, `🎭 Rôle ${role.name} ${add ? 'donné à' : 'retiré à'} ${m.user.tag} par ${i.user.tag}`);
+        return i.editReply(`✅ Rôle **${role.name}** ${add ? 'donné à' : 'retiré à'} ${m.user.tag}.`);
+      }
+      case 'nick': {
+        const m = target();
+        if (!m?.manageable) return i.reply({ content: 'Impossible de modifier ce membre.', flags: MessageFlags.Ephemeral });
+        const he = m.id === i.user.id ? null : hierarchyError(i, m);
+        if (he) return i.reply({ content: he, flags: MessageFlags.Ephemeral });
+        await i.deferReply();
+        await m.setNickname(opt('pseudo') || null, `Par ${i.user.tag}`);
+        return i.editReply(`✅ Pseudo de ${m.user.tag} ${opt('pseudo') ? `changé en **${opt('pseudo')}**` : 'réinitialisé'}.`);
+      }
+      case 'announce': {
+        await i.channel.send({ embeds: [new EmbedBuilder().setTitle(opt('titre')).setDescription(opt('texte')).setColor(0x3498db)
+          .setFooter({ text: i.guild.name, iconURL: i.guild.iconURL() || undefined }).setTimestamp()], allowedMentions: { parse: [] } });
+        log(i.guild, `📣 Annonce par ${i.user.tag} dans ${i.channel}`);
+        return i.reply({ content: 'Annonce postée ✅', flags: MessageFlags.Ephemeral });
+      }
+      case 'suggest': {
+        const msg = await i.reply({ embeds: [new EmbedBuilder().setTitle('💡 Suggestion').setDescription(opt('idee')).setColor(0x2ecc71)
+          .setFooter({ text: `Par ${i.user.tag}`, iconURL: i.user.displayAvatarURL() })], fetchReply: true });
+        await msg.react('👍').catch(() => {}); await msg.react('👎').catch(() => {});
+        return;
+      }
+      case 'dice': { const f = opt('faces') || 6; return i.reply(`🎲 Dé à ${f} faces : **${1 + Math.floor(Math.random() * f)}**`); }
+      case 'coinflip': return i.reply(`🪙 **${Math.random() < 0.5 ? 'Pile' : 'Face'}** !`);
+      case '8ball': {
+        const A = ['Oui, sans aucun doute.', 'C\'est certain.', 'Très probablement.', 'Les signes disent oui.', 'Redemande plus tard.',
+          'Impossible à prédire maintenant.', 'Mieux vaut ne pas te le dire.', 'Ne compte pas dessus.', 'Ma réponse est non.', 'Très improbable.'];
+        return i.reply(`🎱 **${opt('question')}**\n${A[Math.floor(Math.random() * A.length)]}`);
       }
       case 'ask': {
         const admin = i.memberPermissions?.has(MOD.Administrator);
@@ -1237,6 +1319,27 @@ async function rrHandle(reaction, user, add) {
 client.on('messageReactionAdd', (r, u) => rrHandle(r, u, true));
 client.on('messageReactionRemove', (r, u) => rrHandle(r, u, false));
 client.on('messageDelete', m => { if (db.rr[m.guildId]?.[m.id]) { delete db.rr[m.guildId][m.id]; save(); } });
+
+async function endGiveaway(g) {
+  const ch = await client.channels.fetch(g.cid).catch(() => null);
+  const msg = await ch?.messages.fetch(g.mid).catch(() => null);
+  if (!msg) return;
+  const users = await msg.reactions.cache.get('🎉')?.users.fetch().catch(() => null);
+  const pool = [...(users?.values() || [])].filter(u => !u.bot);
+  for (let k = pool.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [pool[k], pool[j]] = [pool[j], pool[k]]; }
+  const win = pool.slice(0, g.winners);
+  await msg.edit({ embeds: [new EmbedBuilder().setTitle('🎉 CONCOURS TERMINÉ 🎉').setColor(0x95a5a6)
+    .setDescription(`**${g.prize}**\n\nGagnant(s) : ${win.length ? win.map(u => `<@${u.id}>`).join(', ') : 'personne (aucun participant)'}`)] }).catch(() => {});
+  ch.send({ content: win.length ? `🎉 Félicitations ${win.map(u => `<@${u.id}>`).join(', ')} ! Vous gagnez **${g.prize}** !` : `Personne n'a participé au concours **${g.prize}** 😢`,
+    allowedMentions: { users: win.map(u => u.id) } }).catch(() => {});
+}
+setInterval(() => {                               // fin des concours
+  const now = Date.now();
+  const due = db.giveaways.filter(g => g.at <= now);
+  if (!due.length) return;
+  db.giveaways = db.giveaways.filter(g => g.at > now); save();
+  due.forEach(g => endGiveaway(g).catch(e => console.error('giveaway :', e.message)));
+}, 15000).unref();
 
 setInterval(async () => {                         // rappels
   const now = Date.now();

@@ -21,6 +21,8 @@ db.vips ||= {};
 db.settings ||= {};
 db.polls ||= [];
 db.tickets ||= {};
+db.rr ||= {};          // rôles par réaction : guildId -> messageId -> emoji -> roleId
+db.reminders ||= [];   // rappels : { uid, cid, at, text }
 db.legacy ||= { warns: {}, vips: {} };
 // migration : anciens formats globaux (userId -> ...) => par serveur (guildId -> userId -> ...)
 for (const [k, v] of Object.entries(db.warns)) if (Array.isArray(v)) { db.legacy.warns[k] = v; delete db.warns[k]; }
@@ -149,6 +151,28 @@ const commands = [
     .setDefaultMemberPermissions(MOD.ManageChannels),
   new SlashCommandBuilder().setName('poll').setDescription('Créer un sondage 👍 / 👎')
     .addStringOption(o => o.setName('question').setDescription('Question').setRequired(true).setMaxLength(300)),
+  new SlashCommandBuilder().setName('welcome').setDescription('Message de bienvenue automatique')
+    .addStringOption(o => o.setName('mode').setDescription('Action').setRequired(true)
+      .addChoices({ name: 'Configurer / activer', value: 'set' }, { name: 'Désactiver', value: 'off' }, { name: 'Tester', value: 'test' }, { name: 'État', value: 'status' }))
+    .addChannelOption(o => o.setName('salon').setDescription('Salon de bienvenue').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
+    .addStringOption(o => o.setName('message').setDescription('Texte : {user} {server} {count}').setMaxLength(500))
+    .setDefaultMemberPermissions(MOD.ManageGuild),
+  new SlashCommandBuilder().setName('reactionrole').setDescription('Rôle donné quand on réagit à un message')
+    .addStringOption(o => o.setName('mode').setDescription('Action').setRequired(true)
+      .addChoices({ name: 'Ajouter', value: 'add' }, { name: 'Retirer', value: 'remove' }))
+    .addStringOption(o => o.setName('message_id').setDescription('ID du message (dans ce salon)').setRequired(true))
+    .addStringOption(o => o.setName('emoji').setDescription('Emoji (classique ou personnalisé)').setRequired(true))
+    .addRoleOption(o => o.setName('role').setDescription('Rôle à donner (requis pour ajouter)'))
+    .setDefaultMemberPermissions(MOD.ManageRoles),
+  new SlashCommandBuilder().setName('remind').setDescription('Me rappeler quelque chose plus tard')
+    .addIntegerOption(o => o.setName('minutes').setDescription('Dans combien de minutes').setRequired(true).setMinValue(1).setMaxValue(43200))
+    .addStringOption(o => o.setName('texte').setDescription('Rappel').setRequired(true).setMaxLength(300)),
+  new SlashCommandBuilder().setName('say').setDescription('Faire parler le bot dans ce salon')
+    .addStringOption(o => o.setName('message').setDescription('Message').setRequired(true).setMaxLength(1900))
+    .setDefaultMemberPermissions(MOD.ManageMessages),
+  new SlashCommandBuilder().setName('roleinfo').setDescription('Infos sur un rôle')
+    .addRoleOption(o => o.setName('role').setDescription('Rôle').setRequired(true)),
+  new SlashCommandBuilder().setName('serverinfo').setDescription('Infos détaillées du serveur'),
 ].map(c => c.toJSON());
 
 // ---------- helpers ----------
@@ -578,6 +602,90 @@ client.on('interactionCreate', async i => {
         await msg.react('👍').catch(() => {});
         await msg.react('👎').catch(() => {});
         return;
+      }
+      case 'welcome': {
+        const st = (db.settings[i.guild.id] ||= {});
+        const mode = opt('mode');
+        if (mode === 'set') {
+          const ch = i.options.getChannel('salon');
+          if (!ch && !st.welcomeChannel) return i.reply({ content: 'Indique un salon.', flags: MessageFlags.Ephemeral });
+          if (ch) st.welcomeChannel = ch.id;
+          if (opt('message')) st.welcomeMsg = opt('message');
+          save();
+        } else if (mode === 'off') { st.welcomeChannel = null; save(); }
+        else if (mode === 'test') {
+          if (!st.welcomeChannel) return i.reply({ content: 'Bienvenue non configuré.', flags: MessageFlags.Ephemeral });
+          await sendWelcome(i.member);
+        }
+        return i.reply({ content: st.welcomeChannel
+          ? `👋 Bienvenue : **activé** dans <#${st.welcomeChannel}>\n> ${welcomeText(st, i.member)}`
+          : '👋 Bienvenue : **désactivé**', flags: MessageFlags.Ephemeral });
+      }
+      case 'reactionrole': {
+        const key = emojiKey(opt('emoji'));
+        const mid = String(opt('message_id')).trim();
+        const rr = ((db.rr[i.guild.id] ||= {})[mid] ||= {});
+        if (opt('mode') === 'remove') {
+          delete rr[key]; if (!Object.keys(rr).length) delete db.rr[i.guild.id][mid]; save();
+          return i.reply({ content: 'Rôle par réaction retiré.', flags: MessageFlags.Ephemeral });
+        }
+        const role = i.options.getRole('role');
+        if (!role) return i.reply({ content: 'Indique le rôle à donner.', flags: MessageFlags.Ephemeral });
+        const me = i.guild.members.me;
+        if (role.managed || role.id === i.guild.id || role.position >= me.roles.highest.position)
+          return i.reply({ content: 'Je ne peux pas donner ce rôle (rôle géré, @everyone ou au-dessus du mien).', flags: MessageFlags.Ephemeral });
+        if (role.permissions.has([MOD.Administrator]) || role.permissions.has(MOD.ManageRoles) || role.permissions.has(MOD.ManageGuild))
+          return i.reply({ content: 'Rôle trop sensible pour être donné par réaction.', flags: MessageFlags.Ephemeral });
+        if (i.user.id !== i.guild.ownerId && role.position >= i.member.roles.highest.position)
+          return i.reply({ content: 'Ce rôle est égal ou supérieur au tien.', flags: MessageFlags.Ephemeral });
+        await i.deferReply({ flags: MessageFlags.Ephemeral });
+        const msg = await i.channel.messages.fetch(mid).catch(() => null);
+        if (!msg) return i.editReply('Message introuvable dans ce salon.');
+        if (!await msg.react(key).then(() => true, () => false)) return i.editReply('Emoji invalide ou inaccessible.');
+        rr[key] = role.id; save();
+        return i.editReply(`✅ Réagir avec ${opt('emoji')} sur ce message donne le rôle ${role}.`);
+      }
+      case 'remind': {
+        if (db.reminders.filter(r => r.uid === i.user.id).length >= 10)
+          return i.reply({ content: 'Tu as déjà 10 rappels en attente.', flags: MessageFlags.Ephemeral });
+        const at = Date.now() + opt('minutes') * 60000;
+        db.reminders.push({ uid: i.user.id, cid: i.channelId, at, text: opt('texte') }); save();
+        return i.reply({ content: `⏰ Je te rappelle <t:${Math.floor(at / 1000)}:R> : ${opt('texte')}`, flags: MessageFlags.Ephemeral });
+      }
+      case 'say': {
+        await i.channel.send({ content: opt('message'), allowedMentions: { parse: [] } });
+        log(i.guild, `📣 /say par ${i.user.tag} dans ${i.channel}`);
+        return i.reply({ content: 'Envoyé ✅', flags: MessageFlags.Ephemeral });
+      }
+      case 'roleinfo': {
+        const r = i.options.getRole('role');
+        const e = new EmbedBuilder().setTitle(`🎭 ${r.name}`).setColor(r.color || 0x95a5a6)
+          .addFields(
+            { name: 'ID', value: r.id, inline: true },
+            { name: 'Membres', value: String(r.members.size), inline: true },
+            { name: 'Position', value: String(r.position), inline: true },
+            { name: 'Mentionnable', value: r.mentionable ? 'Oui' : 'Non', inline: true },
+            { name: 'Affiché à part', value: r.hoist ? 'Oui' : 'Non', inline: true },
+            { name: 'Admin', value: r.permissions.has(MOD.Administrator) ? 'Oui' : 'Non', inline: true },
+            { name: 'Créé', value: `<t:${Math.floor(r.createdTimestamp / 1000)}:R>`, inline: true },
+          );
+        return i.reply({ embeds: [e] });
+      }
+      case 'serverinfo': {
+        const g = i.guild;
+        const e = new EmbedBuilder().setTitle(`🏰 ${g.name}`).setColor(0x1abc9c).setThumbnail(g.iconURL())
+          .addFields(
+            { name: 'Propriétaire', value: `<@${g.ownerId}>`, inline: true },
+            { name: 'ID', value: g.id, inline: true },
+            { name: 'Créé', value: `<t:${Math.floor(g.createdTimestamp / 1000)}:R>`, inline: true },
+            { name: 'Membres', value: String(g.memberCount), inline: true },
+            { name: 'Salons', value: String(g.channels.cache.size), inline: true },
+            { name: 'Rôles', value: String(g.roles.cache.size - 1), inline: true },
+            { name: 'Emojis', value: String(g.emojis.cache.size), inline: true },
+            { name: 'Boosts', value: `${g.premiumSubscriptionCount || 0} (niveau ${g.premiumTier})`, inline: true },
+            { name: 'Vérification', value: String(g.verificationLevel), inline: true },
+          );
+        return i.reply({ embeds: [e] });
       }
       case 'ask': {
         const admin = i.memberPermissions?.has(MOD.Administrator);
@@ -1101,5 +1209,46 @@ setInterval(() => {                    // évite que la mémoire grossit avec le
   for (const [k, t] of ticketCool) if (now - t > 600000) ticketCool.delete(k);
   for (const [k, q] of linkQ) if (!q.ids.length && now > q.burstUntil + 60000) linkQ.delete(k);
 }, 60000).unref();
+
+// ================= BIENVENUE, RÔLES PAR RÉACTION, RAPPELS =================
+const welcomeText = (st, member) => (st.welcomeMsg || 'Bienvenue {user} sur **{server}** ! Tu es le membre n°{count} 🎉')
+  .replaceAll('{user}', `<@${member.id}>`).replaceAll('{server}', member.guild.name).replaceAll('{count}', member.guild.memberCount);
+async function sendWelcome(member) {
+  const st = db.settings[member.guild.id];
+  if (!st?.welcomeChannel) return;
+  const ch = member.guild.channels.cache.get(st.welcomeChannel);
+  await ch?.send({ content: welcomeText(st, member), allowedMentions: { users: [member.id] } }).catch(() => {});
+}
+client.on('guildMemberAdd', member => {
+  if (member.user.bot || raidActive(member.guild)) return;     // pas de bienvenue pendant un raid
+  sendWelcome(member);
+});
+
+const emojiKey = e => { const m = /<a?:\w+:(\d+)>/.exec(e); return m ? m[1] : String(e).trim(); };
+async function rrHandle(reaction, user, add) {
+  if (user.bot) return;
+  try { if (reaction.partial) await reaction.fetch(); } catch { return; }
+  const gid = reaction.message.guildId;
+  const roleId = db.rr[gid]?.[reaction.message.id]?.[reaction.emoji.id || reaction.emoji.name];
+  if (!roleId) return;
+  const member = await client.guilds.cache.get(gid)?.members.fetch(user.id).catch(() => null);
+  if (member) member.roles[add ? 'add' : 'remove'](roleId, 'Rôle par réaction').catch(() => {});
+}
+client.on('messageReactionAdd', (r, u) => rrHandle(r, u, true));
+client.on('messageReactionRemove', (r, u) => rrHandle(r, u, false));
+client.on('messageDelete', m => { if (db.rr[m.guildId]?.[m.id]) { delete db.rr[m.guildId][m.id]; save(); } });
+
+setInterval(async () => {                         // rappels
+  const now = Date.now();
+  const due = db.reminders.filter(r => r.at <= now);
+  if (!due.length) return;
+  db.reminders = db.reminders.filter(r => r.at > now); save();
+  for (const r of due) {
+    const text = `⏰ <@${r.uid}> rappel : ${r.text}`;
+    const ch = await client.channels.fetch(r.cid).catch(() => null);
+    const ok = ch ? await ch.send({ content: text, allowedMentions: { users: [r.uid] } }).then(() => true, () => false) : false;
+    if (!ok) client.users.send(r.uid, text).catch(() => {});
+  }
+}, 15000).unref();
 
 client.login(env.DISCORD_TOKEN);

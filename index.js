@@ -143,8 +143,8 @@ function askLimit(userId, exempt) {
   const l = (askLog.get(userId) || []).filter(t => now - t < 86400000);
   askLog.set(userId, l);
   if (l.length && now - l[l.length - 1] < ASK_COOLDOWN * 1000)
-    return `⏳ Attends ${Math.ceil((ASK_COOLDOWN * 1000 - (now - l[l.length - 1])) / 1000)} s avant la prochaine question.`;
-  if (l.length >= ASK_DAILY) return `🚫 Limite de ${ASK_DAILY} questions par 24 h atteinte.`;
+    return `<a:sentrix_chargement:1563240151604269096> Attends ${Math.ceil((ASK_COOLDOWN * 1000 - (now - l[l.length - 1])) / 1000)} s avant la prochaine question.`;
+  if (l.length >= ASK_DAILY) return `<a:sentrix_croix:1563240154666377309> Limite de ${ASK_DAILY} questions par 24 h atteinte.`;
   l.push(now);
   return null;
 }
@@ -250,7 +250,7 @@ client.on('messageCreate', async m => {
   const q = m.content.replace(/<@!?\d+>/g, '').trim();
   if (!q) return m.reply('Pose-moi une question après la mention 🙂').catch(() => {});
   const admin = m.member?.permissions.has(MOD.Administrator);
-  if (!isVip(m.author.id, m.guild.id) && !admin) return m.reply('🔒 Réservé aux VIP — voir `/vip`.').catch(() => {});
+  if (!isVip(m.author.id, m.guild.id) && !admin) return m.reply('<a:sentrix_lock:1555730604283273306> Réservé aux VIP — voir `/vip`.').catch(() => {});
   const lim = askLimit(m.author.id, admin);
   if (lim) return m.reply(lim).catch(() => {});
   try {
@@ -285,12 +285,12 @@ client.on('interactionCreate', async i => {
     const staff = i.memberPermissions?.has(MOD.ManageMessages);
     if (i.user.id !== owner && !staff) return i.reply({ content: 'Tu ne peux pas fermer ce ticket.', flags: MessageFlags.Ephemeral });
     if (owner) { delete db.tickets[owner]; save(); }
-    await i.reply('🔒 Ticket fermé, suppression du salon dans 5 secondes…');
+    await i.reply('<a:sentrix_lock:1555730604283273306> Ticket fermé, suppression du salon dans 5 secondes…');
     return setTimeout(() => i.channel.delete().catch(() => {}), 5000);
   }
   if (i.isButton() && i.customId === 'antieveryone_confirm') {
     if (!i.memberPermissions?.has(MOD.Administrator)) return i.reply({ content: 'Réservé aux administrateurs.', flags: MessageFlags.Ephemeral });
-    await i.update({ content: '⏳ Application en cours…', components: [] });
+    await i.update({ content: '<a:sentrix_chargement:1563240151604269096> Application en cours…', components: [] });
     const st = (db.settings[i.guild.id] ||= {});
     st.antieveryone = true; st.everyonePerms ||= {};
     let done = 0;
@@ -299,8 +299,8 @@ client.on('interactionCreate', async i => {
       if (await role.setPermissions(role.permissions.remove(MOD.MentionEveryone), 'Anti-everyone').then(() => true, () => false)) { done++; st.everyonePerms[role.id] = true; }
     }
     save();
-    log(i.guild, `📢 Anti-everyone activé par ${i.user.tag} (${done} rôle(s) modifié(s))`);
-    return i.editReply(`📢 Anti @everyone/@here **activé** (${done} rôle(s) modifié(s)). Premier ping : avertissement, récidive : expulsion. \`/antieveryone off\` rend les permissions retirées.`);
+    log(i.guild, `<a:sentrix_alert:1555730449433755658> Anti-everyone activé par ${i.user.tag} (${done} rôle(s) modifié(s))`);
+    return i.editReply(`<a:sentrix_alert:1555730449433755658> Anti @everyone/@here **activé** (${done} rôle(s) modifié(s)). Premier ping : avertissement, récidive : expulsion. \`/antieveryone off\` rend les permissions retirées.`);
   }
   if (!i.isChatInputCommand()) return;
   const opt = n => i.options.get(n)?.value;
@@ -317,8 +317,8 @@ client.on('interactionCreate', async i => {
         const reason = opt('raison') || 'Aucune raison';
         await i.deferReply();                          // accusé immédiat, l'action Discord se fait ensuite
         await (i.commandName === 'ban' ? m.ban({ reason }) : m.kick(reason));
-        log(i.guild, `🔨 **${i.commandName}** ${m.user.tag} par ${i.user.tag} — ${reason}`);
-        return i.editReply(`✅ ${m.user.tag} : ${i.commandName} (${reason})`);
+        log(i.guild, `<a:sentrix_c_ban:1567599520412602498> **${i.commandName}** ${m.user.tag} par ${i.user.tag} — ${reason}`);
+        return i.editReply(`<a:sentrix_valide:1563240161704419379> ${m.user.tag} : ${i.commandName} (${reason})`);
       }
       case 'timeout': {
         const m = target();
@@ -327,8 +327,8 @@ client.on('interactionCreate', async i => {
         if (he) return i.reply({ content: he, flags: MessageFlags.Ephemeral });
         await i.deferReply();
         await m.timeout(opt('minutes') * 60000, opt('raison') || undefined);
-        log(i.guild, `🔇 timeout ${m.user.tag} ${opt('minutes')} min par ${i.user.tag}`);
-        return i.editReply(`🔇 ${m.user.tag} mute ${opt('minutes')} min.`);
+        log(i.guild, `<a:sentrix_c_mute:1567599975465099385> timeout ${m.user.tag} ${opt('minutes')} min par ${i.user.tag}`);
+        return i.editReply(`<a:sentrix_c_mute:1567599975465099385> ${m.user.tag} mute ${opt('minutes')} min.`);
       }
       case 'warn': {
         const u = i.options.getUser('membre');
@@ -336,7 +336,7 @@ client.on('interactionCreate', async i => {
         if (tm) { const he = hierarchyError(i, tm); if (he) return i.reply({ content: he, flags: MessageFlags.Ephemeral }); }
         await i.deferReply();
         const r = await addWarn(i.guild, u, opt('raison'), i.user.tag);
-        return i.editReply(`⚠️ ${u.tag} averti (${r.n}/${MAX_WARNS})${sanction(r)} : ${opt('raison')}`);
+        return i.editReply(`<a:sentrix_c_warn:1567600198836817941> ${u.tag} averti (${r.n}/${MAX_WARNS})${sanction(r)} : ${opt('raison')}`);
       }
       case 'warnings': {
         const u = i.options.getUser('membre');
@@ -350,7 +350,7 @@ client.on('interactionCreate', async i => {
         const want = opt('nombre');
         await i.deferReply({ flags: MessageFlags.Ephemeral });
         const d = await i.channel.bulkDelete(want, true);
-        return i.editReply({ content: `🧹 ${d.size} message(s) supprimé(s).` +
+        return i.editReply({ content: `<a:sentrix_c_trash:1567600148060569720> ${d.size} message(s) supprimé(s).` +
           (d.size < want ? '\nLes autres ont plus de 14 jours : Discord ne permet pas de les supprimer en masse.' : '') });
       }
       case 'vip': {
@@ -373,8 +373,8 @@ client.on('interactionCreate', async i => {
         gv[m.id] = Math.max(gv[m.id] || 0, Date.now()) + days * 86400000;
         save();
         if (env.VIP_ROLE_ID) await m.roles.add(env.VIP_ROLE_ID).catch(() => {});
-        log(i.guild, `⭐ VIP +${days}j pour ${m.user.tag} par ${i.user.tag}`);
-        return i.editReply(`⭐ ${m.user.tag} est VIP pour ${days} jours.`);
+        log(i.guild, `<a:sentrix_c_winner:1567600220206928019> VIP +${days}j pour ${m.user.tag} par ${i.user.tag}`);
+        return i.editReply(`<a:sentrix_c_winner:1567600220206928019> ${m.user.tag} est VIP pour ${days} jours.`);
       }
       case 'vip-revoke': {
         const m = target();
@@ -386,8 +386,8 @@ client.on('interactionCreate', async i => {
       }
       case 'antilink': {
         const st = (db.settings[i.guild.id] ||= {});
-        if (opt('mode') !== 'status') { st.antilink = opt('mode') === 'on'; save(); log(i.guild, `🔗 Anti-lien ${st.antilink ? 'activé' : 'désactivé'} par ${i.user.tag}`); }
-        return i.reply(`🔗 Anti-lien : **${st.antilink ? 'activé' : 'désactivé'}**`);
+        if (opt('mode') !== 'status') { st.antilink = opt('mode') === 'on'; save(); log(i.guild, `<a:sentrix_c_antiscam:1567599480776433725> Anti-lien ${st.antilink ? 'activé' : 'désactivé'} par ${i.user.tag}`); }
+        return i.reply(`<a:sentrix_c_antiscam:1567599480776433725> Anti-lien : **${st.antilink ? 'activé' : 'désactivé'}**`);
       }
       case 'arewelegit': {
         const msg = await i.channel.send(
@@ -395,12 +395,12 @@ client.on('interactionCreate', async i => {
         await msg.react('✅');
         await msg.react('❌');
         db.polls.push(msg.id); if (db.polls.length > 50) db.polls.splice(0, db.polls.length - 50); save();
-        return i.reply({ content: 'Vote posté ✅', flags: MessageFlags.Ephemeral });
+        return i.reply({ content: 'Vote posté <a:sentrix_valide:1563240161704419379>', flags: MessageFlags.Ephemeral });
       }
       case 'antieveryone': {
         const st = (db.settings[i.guild.id] ||= {});
         const mode = opt('mode');
-        if (mode === 'status') return i.reply(`📢 Anti @everyone/@here : **${st.antieveryone ? 'activé' : 'désactivé'}**`);
+        if (mode === 'status') return i.reply(`<a:sentrix_alert:1555730449433755658> Anti @everyone/@here : **${st.antieveryone ? 'activé' : 'désactivé'}**`);
         if (mode === 'off') {
           await i.deferReply();
           st.antieveryone = false;
@@ -410,11 +410,11 @@ client.on('interactionCreate', async i => {
             if (role && await role.setPermissions(role.permissions.add(MOD.MentionEveryone), 'Anti-everyone désactivé').then(() => true, () => false)) back++;
           }
           st.everyonePerms = {}; save();
-          log(i.guild, `📢 Anti-everyone désactivé par ${i.user.tag} (${back} rôle(s) restauré(s))`);
-          return i.editReply(`📢 Anti @everyone/@here **désactivé** (${back} rôle(s) retrouvent le droit de ping).`);
+          log(i.guild, `<a:sentrix_alert:1555730449433755658> Anti-everyone désactivé par ${i.user.tag} (${back} rôle(s) restauré(s))`);
+          return i.editReply(`<a:sentrix_alert:1555730449433755658> Anti @everyone/@here **désactivé** (${back} rôle(s) retrouvent le droit de ping).`);
         }
         return i.reply({
-          content: '⚠️ Cette action retire le droit @everyone/@here à **tous** les rôles (restaurable avec `/antieveryone off`). Confirmer ?',
+          content: '<a:sentrix_c_warn:1567600198836817941> Cette action retire le droit @everyone/@here à **tous** les rôles (restaurable avec `/antieveryone off`). Confirmer ?',
           flags: MessageFlags.Ephemeral,
           components: [new ActionRowBuilder().addComponents(
             new ButtonBuilder().setCustomId('antieveryone_confirm').setLabel('Confirmer').setStyle(ButtonStyle.Danger))],
@@ -422,8 +422,8 @@ client.on('interactionCreate', async i => {
       }
       case 'antibot': {
         const st = (db.settings[i.guild.id] ||= {});
-        if (opt('mode') !== 'status') { st.antibot = opt('mode') === 'on'; save(); log(i.guild, `🤖 Anti-bot ${st.antibot ? 'activé' : 'désactivé'} par ${i.user.tag}`); }
-        return i.reply(`🤖 Anti-bot : **${st.antibot ? 'activé' : 'désactivé'}**${st.antibot ? ' (les bots qui rejoignent sont expulsés, sauf ceux de WHITELIST_IDS)' : ''}`);
+        if (opt('mode') !== 'status') { st.antibot = opt('mode') === 'on'; save(); log(i.guild, `<a:sentrix_c_bot:1567599527765086399> Anti-bot ${st.antibot ? 'activé' : 'désactivé'} par ${i.user.tag}`); }
+        return i.reply(`<a:sentrix_c_bot:1567599527765086399> Anti-bot : **${st.antibot ? 'activé' : 'désactivé'}**${st.antibot ? ' (les bots qui rejoignent sont expulsés, sauf ceux de WHITELIST_IDS)' : ''}`);
       }
       case 'antinuke': {
         const st = (db.settings[i.guild.id] ||= {});
@@ -432,17 +432,17 @@ client.on('interactionCreate', async i => {
           await i.deferReply();
           if (m === 'on') st.antinuke = true;
           await backupGuild(i.guild); save();
-          log(i.guild, `🛡️ Anti-nuke ${m === 'on' ? 'activé' : 'sauvegarde actualisée'} par ${i.user.tag}`);
-          return i.editReply(`🛡️ ${m === 'on' ? 'Anti-nuke **activé**. ' : ''}Sauvegarde faite : nom, photo et ${Object.keys(bk(i.guild.id).channels).length} salon(s).`);
+          log(i.guild, `<a:sentrix_bouclier:1563240148030857268> Anti-nuke ${m === 'on' ? 'activé' : 'sauvegarde actualisée'} par ${i.user.tag}`);
+          return i.editReply(`<a:sentrix_bouclier:1563240148030857268> ${m === 'on' ? 'Anti-nuke **activé**. ' : ''}Sauvegarde faite : nom, photo et ${Object.keys(bk(i.guild.id).channels).length} salon(s).`);
         }
-        if (m === 'off') { st.antinuke = false; save(); log(i.guild, `🛡️ Anti-nuke désactivé par ${i.user.tag}`); }
+        if (m === 'off') { st.antinuke = false; save(); log(i.guild, `<a:sentrix_bouclier:1563240148030857268> Anti-nuke désactivé par ${i.user.tag}`); }
         if (m === 'restore') {
           await i.deferReply();
           const r = await restoreAll(i.guild);
-          log(i.guild, `🛡️ Restauration manuelle par ${i.user.tag} : ${r.n}/${r.total} salon(s) recréé(s)`);
-          return i.editReply(`🛡️ Nom et photo restaurés, ${r.n}/${r.total} salon(s) manquant(s) recréé(s).`);
+          log(i.guild, `<a:sentrix_bouclier:1563240148030857268> Restauration manuelle par ${i.user.tag} : ${r.n}/${r.total} salon(s) recréé(s)`);
+          return i.editReply(`<a:sentrix_bouclier:1563240148030857268> Nom et photo restaurés, ${r.n}/${r.total} salon(s) manquant(s) recréé(s).`);
         }
-        return i.reply(`🛡️ Anti-nuke : **${st.antinuke ? 'activé' : 'désactivé'}**` +
+        return i.reply(`<a:sentrix_bouclier:1563240148030857268> Anti-nuke : **${st.antinuke ? 'activé' : 'désactivé'}**` +
           (st.antinuke ? '\n• Salon créé (sauf par moi / WHITELIST_IDS) → supprimé\n• Salon supprimé → recréé\n• Nom / photo du serveur modifiés → restaurés\n• 3 actions destructrices en 10 s → ban' : ''));
       }
       case 'attention': {
@@ -453,16 +453,16 @@ client.on('interactionCreate', async i => {
           .setFooter({ text: i.guild.name, iconURL: logo || undefined });
         if (logo) e.setThumbnail(logo);
         await i.channel.send({ embeds: [e] });
-        return i.reply({ content: 'Avertissement posté ✅', flags: MessageFlags.Ephemeral });
+        return i.reply({ content: 'Avertissement posté <a:sentrix_valide:1563240161704419379>', flags: MessageFlags.Ephemeral });
       }
       case 'antiraid': {
         const st = (db.settings[i.guild.id] ||= {});
         const m = opt('mode');
-        if (m === 'on' || m === 'off') { st.antiraid = m === 'on'; save(); log(i.guild, `🚨 Anti-raid ${st.antiraid ? 'activé' : 'désactivé'} par ${i.user.tag}`); }
+        if (m === 'on' || m === 'off') { st.antiraid = m === 'on'; save(); log(i.guild, `<a:sentrix_alerte:1563240138476228729> Anti-raid ${st.antiraid ? 'activé' : 'désactivé'} par ${i.user.tag}`); }
         if (m === 'lockdown') { if (st.antiraid === false) { st.antiraid = true; save(); } startRaid(i.guild, `lancé par ${i.user.tag}`); }
-        if (m === 'unlock') { raidUntil.delete(i.guild.id); log(i.guild, `✅ Mode raid arrêté par ${i.user.tag}`); }
+        if (m === 'unlock') { raidUntil.delete(i.guild.id); log(i.guild, `<a:sentrix_valide:1563240161704419379> Mode raid arrêté par ${i.user.tag}`); }
         const on = raidOn(i.guild), act = raidActive(i.guild);
-        return i.reply(`🚨 Anti-raid : **${on ? 'activé' : 'désactivé'}** — mode raid : **${act ? `ACTIF (encore ${Math.ceil((raidUntil.get(i.guild.id) - Date.now()) / 60000)} min)` : 'inactif'}**\n` +
+        return i.reply(`<a:sentrix_alerte:1563240138476228729> Anti-raid : **${on ? 'activé' : 'désactivé'}** — mode raid : **${act ? `ACTIF (encore ${Math.ceil((raidUntil.get(i.guild.id) - Date.now()) / 60000)} min)` : 'inactif'}**\n` +
           `• Déclenchement : ${RAID_JOINS} arrivées en ${RAID_SECONDS}s\n• Durée : ${RAID_LOCK_MIN} min\n` +
           `• Pendant le raid : ${RAID_STRICT ? 'tous les arrivants' : `comptes < ${RAID_MIN_AGE_DAYS} jours ou sans avatar`} → ${RAID_BAN ? 'ban' : 'kick'}`);
       }
@@ -496,7 +496,7 @@ client.on('interactionCreate', async i => {
       }
       case 'ask': {
         const admin = i.memberPermissions?.has(MOD.Administrator);
-        if (!isVip(i.user.id, i.guild.id) && !admin) return i.reply({ content: '🔒 Réservé aux VIP — voir `/vip`.', flags: MessageFlags.Ephemeral });
+        if (!isVip(i.user.id, i.guild.id) && !admin) return i.reply({ content: '<a:sentrix_lock:1555730604283273306> Réservé aux VIP — voir `/vip`.', flags: MessageFlags.Ephemeral });
         const lim = askLimit(i.user.id, admin);
         if (lim) return i.reply({ content: lim, flags: MessageFlags.Ephemeral });
         await i.deferReply();
@@ -516,18 +516,18 @@ async function addWarn(guild, user, reason, by = 'AutoMod', soft = false) {
   const list = activeWarns(guild.id, user.id);
   list.push({ reason, by, at: Date.now() });
   save();
-  log(guild, `⚠️ warn ${user.tag} (${list.length}/${MAX_WARNS}) par ${by} — ${reason}`);
+  log(guild, `<a:sentrix_c_warn:1567600198836817941> warn ${user.tag} (${list.length}/${MAX_WARNS}) par ${by} — ${reason}`);
   const n = list.length;
   let action = null;
   if (n >= MAX_WARNS) {
     if (soft) {      // filtre d'insultes : jamais de ban automatique, mute 1 h puis compteur remis à zéro
       const m = await guild.members.fetch(user.id).catch(() => null);
       action = await (m ? m.timeout(3600000, `${MAX_WARNS} warns (${reason})`).then(() => 'timeout', () => null) : null);
-      if (action) { warnsOf(guild.id)[user.id] = []; save(); log(guild, `🔇 ${user.tag} mute 1 h (${MAX_WARNS} warns)`); }
+      if (action) { warnsOf(guild.id)[user.id] = []; save(); log(guild, `<a:sentrix_c_mute:1567599975465099385> ${user.tag} mute 1 h (${MAX_WARNS} warns)`); }
     } else {
       action = await guild.members.ban(user.id, { reason: `${MAX_WARNS} warns (dernier : ${reason})` })
-        .then(() => { log(guild, `🔨 ${user.tag} banni automatiquement (${MAX_WARNS} warns)`); return 'ban'; })
-        .catch(e => { log(guild, `❌ Impossible de bannir ${user.tag} : ${e.message}`); return null; });
+        .then(() => { log(guild, `<a:sentrix_c_ban:1567599520412602498> ${user.tag} banni automatiquement (${MAX_WARNS} warns)`); return 'ban'; })
+        .catch(e => { log(guild, `<a:sentrix_croix:1563240154666377309> Impossible de bannir ${user.tag} : ${e.message}`); return null; });
     }
   }
   return { n, action };
@@ -588,7 +588,7 @@ function linkGuard(m) {
   // un seul avertissement par salon toutes les 15 s (évite de saturer l'API)
   if (now - (linkNotice.get(m.channelId) || 0) > 15000) {
     linkNotice.set(m.channelId, now);
-    m.channel.send(`🔗 ${m.author}, les liens sont interdits ici.`)
+    m.channel.send(`<a:sentrix_c_antiscam:1567599480776433725> ${m.author}, les liens sont interdits ici.`)
       .then(x => setTimeout(() => x.delete().catch(() => {}), 4000)).catch(() => {});
   }
 }
@@ -608,7 +608,7 @@ client.on('messageCreate', async m => {
     if (now - (cooldown.get(m.author.id) || 0) < 10000) return; // un seul warn par rafale
     cooldown.set(m.author.id, now);
     const r = await addWarn(m.guild, m.author, 'Insulte', 'AutoMod', true);
-    m.channel.send(`⚠️ ${m.author}, les insultes sont interdites — warn ${r.n}/${MAX_WARNS}${r.action === 'timeout' ? ' → mute 1 h' : ''}.`)
+    m.channel.send(`<a:sentrix_c_warn:1567600198836817941> ${m.author}, les insultes sont interdites — warn ${r.n}/${MAX_WARNS}${r.action === 'timeout' ? ' → mute 1 h' : ''}.`)
       .then(x => setTimeout(() => x.delete().catch(() => {}), 8000)).catch(() => {});
     return;
   }
@@ -629,7 +629,7 @@ client.on('messageCreate', async m => {
   if (now - (cooldown.get(m.author.id) || 0) < 10000) return; // un seul warn par rafale
   cooldown.set(m.author.id, now);
   const r = await addWarn(m.guild, m.author, reason);
-  m.channel.send(`⚠️ ${m.author}, ${reason.toLowerCase()} — warn ${r.n}/${MAX_WARNS}${r.action === 'ban' ? ' → banni' : ''}.`)
+  m.channel.send(`<a:sentrix_c_warn:1567600198836817941> ${m.author}, ${reason.toLowerCase()} — warn ${r.n}/${MAX_WARNS}${r.action === 'ban' ? ' → banni' : ''}.`)
     .then(x => setTimeout(() => x.delete().catch(() => {}), 8000)).catch(() => {});
 });
 
@@ -657,10 +657,10 @@ function punishRaider(member, reason) {
 function startRaid(guild, why) {
   raidUntil.set(guild.id, Date.now() + RAID_LOCK_MIN * 60000);
   raidStats.set(guild.id, 0);
-  log(guild, `🚨 **MODE RAID activé** (${why}) pour ${RAID_LOCK_MIN} min — ${RAID_STRICT ? 'tous les arrivants' : `comptes de moins de ${RAID_MIN_AGE_DAYS} jours ou sans avatar`} seront ${RAID_BAN ? 'bannis' : 'expulsés'}.`);
+  log(guild, `<a:sentrix_alerte:1563240138476228729> **MODE RAID activé** (${why}) pour ${RAID_LOCK_MIN} min — ${RAID_STRICT ? 'tous les arrivants' : `comptes de moins de ${RAID_MIN_AGE_DAYS} jours ou sans avatar`} seront ${RAID_BAN ? 'bannis' : 'expulsés'}.`);
   setTimeout(() => {
     if (raidActive(guild)) return;                    // prolongé entre-temps
-    log(guild, `✅ Mode raid terminé : ${raidStats.get(guild.id) || 0} compte(s) sanctionné(s).`);
+    log(guild, `<a:sentrix_valide:1563240161704419379> Mode raid terminé : ${raidStats.get(guild.id) || 0} compte(s) sanctionné(s).`);
   }, RAID_LOCK_MIN * 60000 + 500).unref();
 }
 const suspicious = m => RAID_STRICT
@@ -681,7 +681,7 @@ client.on('guildMemberAdd', async member => {
     const res = await Promise.all(list.map(x => punishRaider(x.member, 'Anti-raid : vague d\'arrivées')));
     const n = res.filter(Boolean).length;
     raidStats.set(g.id, (raidStats.get(g.id) || 0) + n);
-    log(g, `🚨 Vague neutralisée : ${n}/${list.length} compte(s) sanctionné(s) → ${list.map(x => x.member.user.tag).join(', ').slice(0, 900)}`);
+    log(g, `<a:sentrix_alerte:1563240138476228729> Vague neutralisée : ${n}/${list.length} compte(s) sanctionné(s) → ${list.map(x => x.member.user.tag).join(', ').slice(0, 900)}`);
     return;
   }
   if (raidActive(g) && suspicious(member)) {
@@ -703,7 +703,7 @@ const actions = new Map(); // executorId -> [timestamps]
 
 
 // ================= VOTE "ARE WE LEGIT" + TICKETS =================
-const ticketCool = new Map();   // userId -> dernier ticket ouvert (anti-boucle ✅/❌)
+const ticketCool = new Map();   // userId -> dernier ticket ouvert (anti-boucle <a:sentrix_valide:1563240161704419379>/<a:sentrix_croix:1563240154666377309>)
 async function openTicket(guild, user) {
   const existing = db.tickets[user.id];
   if (existing && guild.channels.cache.has(existing)) return;
@@ -721,7 +721,7 @@ async function openTicket(guild, user) {
     name, type: ChannelType.GuildText,
     parent: env.TICKET_CATEGORY_ID || undefined,
     permissionOverwrites: overwrites,
-  }).catch(e => { log(guild, `❌ Ticket impossible pour ${user.id} : ${e.message} (permission « Gérer les salons » ?)`); return null; });
+  }).catch(e => { log(guild, `<a:sentrix_croix:1563240154666377309> Ticket impossible pour ${user.id} : ${e.message} (permission « Gérer les salons » ?)`); return null; });
   if (!ch) return;
   db.tickets[user.id] = ch.id; save();
   await ch.send({
@@ -729,7 +729,7 @@ async function openTicket(guild, user) {
     components: [new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('ticket_close').setLabel('Fermer le ticket').setEmoji('🔒').setStyle(ButtonStyle.Danger))],
   });
-  log(guild, `🎫 Ticket ouvert pour ${user.tag || user.id} (vote ❌) : ${ch}`);
+  log(guild, `<a:sentrix_c_ticket:1567600089839444129> Ticket ouvert pour ${user.tag || user.id} (vote <a:sentrix_croix:1563240154666377309>) : ${ch}`);
 }
 
 client.on('messageReactionAdd', async (reaction, user) => {
@@ -762,8 +762,8 @@ client.on('guildMemberAdd', member => {
   if (!db.settings[member.guild.id]?.antibot) return;   // désactivé par défaut : /antibot on pour l'activer
   if (!member.user.bot || member.id === client.user.id || WHITELIST.includes(member.id)) return;
   member.kick('Anti-nuke : bot non autorisé').then(
-    () => log(member.guild, `🛡️ Bot non autorisé **${member.user.tag}** expulsé (ajoute son ID à WHITELIST_IDS pour l'autoriser).`),
-    e => log(member.guild, `❌ Impossible d'expulser le bot ${member.user.tag} : ${e.message}`));
+    () => log(member.guild, `<a:sentrix_bouclier:1563240148030857268> Bot non autorisé **${member.user.tag}** expulsé (ajoute son ID à WHITELIST_IDS pour l'autoriser).`),
+    e => log(member.guild, `<a:sentrix_croix:1563240154666377309> Impossible d'expulser le bot ${member.user.tag} : ${e.message}`));
 });
 
 // 3) anti @everyone / @here
@@ -791,7 +791,7 @@ async function everyoneGuard(m) {
   m.delete().catch(() => {});
   if (m.webhookId) {                                 // webhook : on supprime le webhook
     m.fetchWebhook().then(w => w.delete('Anti-everyone')).catch(() => {});
-    return log(m.guild, `📢 Webhook **${m.author.username}** a tenté un @everyone/@here : message et webhook supprimés.`);
+    return log(m.guild, `<a:sentrix_alert:1555730449433755658> Webhook **${m.author.username}** a tenté un @everyone/@here : message et webhook supprimés.`);
   }
   const member = m.member || await m.guild.members.fetch(id).catch(() => null);
   if (!member) return;
@@ -799,18 +799,18 @@ async function everyoneGuard(m) {
     const key = `${m.guild.id}:${id}`, t = Date.now(), prev = everyStrikes.get(key);
     if (!prev || t - prev.at > 3600000) {
       everyStrikes.set(key, { at: t });
-      m.channel.send(`⚠️ ${m.author}, les pings @everyone / @here sont interdits. **La prochaine fois : expulsion.**`)
+      m.channel.send(`<a:sentrix_c_warn:1567600198836817941> ${m.author}, les pings @everyone / @here sont interdits. **La prochaine fois : expulsion.**`)
         .then(x => setTimeout(() => x.delete().catch(() => {}), 8000)).catch(() => {});
-      return log(m.guild, `📢 ${m.author.tag} averti (ping @everyone/@here).`);
+      return log(m.guild, `<a:sentrix_alert:1555730449433755658> ${m.author.tag} averti (ping @everyone/@here).`);
     }
   }
   if (!m.author.bot) {                               // humain : lien d'invitation AVANT l'expulsion (après, le DM serait impossible)
     const url = await getInvite(m.guild);
-    await member.send(`⚠️ Tu as été expulsé de **${m.guild.name}** : les pings @everyone / @here sont interdits.${url ? `\nTu peux revenir ici : ${url}` : ''}`).catch(() => {});
+    await member.send(`<a:sentrix_c_warn:1567600198836817941> Tu as été expulsé de **${m.guild.name}** : les pings @everyone / @here sont interdits.${url ? `\nTu peux revenir ici : ${url}` : ''}`).catch(() => {});
   }
   member.kick('Ping @everyone/@here').then(
-    () => log(m.guild, `📢 ${m.author.tag} expulsé (ping @everyone/@here).`),
-    e => log(m.guild, `❌ Impossible d'expulser ${m.author.tag} : ${e.message} (rôle du bot trop bas ?)`));
+    () => log(m.guild, `<a:sentrix_alert:1555730449433755658> ${m.author.tag} expulsé (ping @everyone/@here).`),
+    e => log(m.guild, `<a:sentrix_croix:1563240154666377309> Impossible d'expulser ${m.author.tag} : ${e.message} (rôle du bot trop bas ?)`));
 }
 client.prependListener('messageCreate', everyoneGuard);
 client.on('messageUpdate', (_o, m) => everyoneGuard(m));
@@ -871,10 +871,10 @@ async function backupGuild(guild) {   // photo de profil + nom + tous les salons
 async function restoreInfo(guild, { name = true, icon = true } = {}) {
   const b = db.backups[guild.id];
   if (!b) return false;
-  if (name && b.name) await guild.setName(b.name, 'Anti-nuke : nom restauré').catch(e => log(guild, `❌ Nom non restauré : ${e.message}`));
+  if (name && b.name) await guild.setName(b.name, 'Anti-nuke : nom restauré').catch(e => log(guild, `<a:sentrix_croix:1563240154666377309> Nom non restauré : ${e.message}`));
   if (icon) {
     if (b.iconHash && fs.existsSync(iconPath(guild.id)))
-      await guild.setIcon(fs.readFileSync(iconPath(guild.id)), 'Anti-nuke : photo restaurée').catch(e => log(guild, `❌ Photo non restaurée : ${e.message}`));
+      await guild.setIcon(fs.readFileSync(iconPath(guild.id)), 'Anti-nuke : photo restaurée').catch(e => log(guild, `<a:sentrix_croix:1563240154666377309> Photo non restaurée : ${e.message}`));
     else if (!b.iconHash) await guild.setIcon(null, 'Anti-nuke : photo restaurée').catch(() => {});
   }
   return true;
@@ -890,7 +890,7 @@ async function recreateChannel(guild, oldId, d) {
     reason: 'Anti-nuke : salon recréé',
   };
   if (d.type === ChannelType.GuildVoice || d.type === ChannelType.GuildStageVoice) { opts.bitrate = d.bitrate; opts.userLimit = d.userLimit; }
-  const nc = await guild.channels.create(opts).catch(e => { log(guild, `❌ Impossible de recréer **${d.name}** : ${e.message}`); return null; });
+  const nc = await guild.channels.create(opts).catch(e => { log(guild, `<a:sentrix_croix:1563240154666377309> Impossible de recréer **${d.name}** : ${e.message}`); return null; });
   if (!nc) return null;
   idMap.set(oldId, nc.id);
   forget(oldId);
@@ -930,11 +930,11 @@ async function punishNuker(guild, id, why) {
   if (m) {
     await m.roles.set([], 'Anti-nuke').catch(() => {});      // neutralise d'abord, puis bannit
     await m.ban({ reason: `Anti-nuke : ${why}` })
-      .then(() => log(guild, `🛡️ **ANTI-NUKE** : ${m.user.tag} banni (${why}).`))
-      .catch(e => log(guild, `❌ Anti-nuke : impossible de bannir ${m.user.tag} (${e.message}). Mets le rôle du bot tout en haut.`));
+      .then(() => log(guild, `<a:sentrix_bouclier:1563240148030857268> **ANTI-NUKE** : ${m.user.tag} banni (${why}).`))
+      .catch(e => log(guild, `<a:sentrix_croix:1563240154666377309> Anti-nuke : impossible de bannir ${m.user.tag} (${e.message}). Mets le rôle du bot tout en haut.`));
   } else {
     await guild.members.ban(id, { reason: `Anti-nuke : ${why}` }).catch(() => {});
-    log(guild, `🛡️ **ANTI-NUKE** : <@${id}> banni (${why}).`);
+    log(guild, `<a:sentrix_bouclier:1563240148030857268> **ANTI-NUKE** : <@${id}> banni (${why}).`);
   }
 }
 
@@ -961,7 +961,7 @@ client.on('guildAuditLogEntryCreate', async (entry, guild) => {
       return save();
     }
     await restoreInfo(guild, { name: !!nameCh, icon: !!iconCh });
-    return log(guild, `🛡️ ${nameCh ? 'Nom' : ''}${nameCh && iconCh ? ' et ' : ''}${iconCh ? 'photo' : ''} du serveur modifié(e) par <@${id}> : restauré(e).`);
+    return log(guild, `<a:sentrix_bouclier:1563240148030857268> ${nameCh ? 'Nom' : ''}${nameCh && iconCh ? ' et ' : ''}${iconCh ? 'photo' : ''} du serveur modifié(e) par <@${id}> : restauré(e).`);
   }
 
   // suppression légitime (ou protection coupée) : on oublie la copie du salon
@@ -975,7 +975,7 @@ client.on('guildAuditLogEntryCreate', async (entry, guild) => {
       if (ch) {
         forget(ch.id);
         ch.delete('Anti-nuke : création de salon interdite').catch(() => {});
-        log(guild, `🛡️ Salon **${ch.name}** créé par <@${id}> : supprimé.`);
+        log(guild, `<a:sentrix_bouclier:1563240148030857268> Salon **${ch.name}** créé par <@${id}> : supprimé.`);
       }
     }
     if (user?.bot) {                   // bot qui crée des salons en rafale => banni
@@ -986,10 +986,10 @@ client.on('guildAuditLogEntryCreate', async (entry, guild) => {
     }
   } else if (act === AuditLogEvent.ChannelDelete) {   // ici nukeOn est vrai : on recrée le salon
     const d = snaps.get(entry.targetId);
-    if (!d) log(guild, `⚠️ Salon supprimé par <@${id}> mais je n'ai pas de copie pour le recréer.`);
+    if (!d) log(guild, `<a:sentrix_c_warn:1567600198836817941> Salon supprimé par <@${id}> mais je n'ai pas de copie pour le recréer.`);
     else {
       const nc = await recreateChannel(guild, entry.targetId, d);
-      if (nc) log(guild, `🛡️ Salon **${d.name}** supprimé par <@${id}> : recréé (${nc}).`);
+      if (nc) log(guild, `<a:sentrix_bouclier:1563240148030857268> Salon **${d.name}** supprimé par <@${id}> : recréé (${nc}).`);
     }
   }
 

@@ -126,6 +126,29 @@ const commands = [
   new SlashCommandBuilder().setName('technews').setDescription('Top actus tech du moment (Hacker News)'),
   new SlashCommandBuilder().setName('ask').setDescription('[VIP] Pose une question à l\'IA')
     .addStringOption(o => o.setName('question').setDescription('Ta question').setRequired(true)),
+  new SlashCommandBuilder().setName('ping').setDescription('Latence du bot'),
+  new SlashCommandBuilder().setName('avatar').setDescription('Afficher l\'avatar d\'un membre')
+    .addUserOption(o => o.setName('membre').setDescription('Membre (toi par défaut)')),
+  new SlashCommandBuilder().setName('userinfo').setDescription('Infos sur un membre')
+    .addUserOption(o => o.setName('membre').setDescription('Membre (toi par défaut)')),
+  new SlashCommandBuilder().setName('unban').setDescription('Débannir un utilisateur')
+    .addStringOption(o => o.setName('id').setDescription('ID de l\'utilisateur').setRequired(true))
+    .setDefaultMemberPermissions(MOD.BanMembers),
+  new SlashCommandBuilder().setName('untimeout').setDescription('Retirer le mute d\'un membre')
+    .addUserOption(o => o.setName('membre').setDescription('Membre').setRequired(true))
+    .setDefaultMemberPermissions(MOD.ModerateMembers),
+  new SlashCommandBuilder().setName('clearwarns').setDescription('Effacer les warns d\'un membre')
+    .addUserOption(o => o.setName('membre').setDescription('Membre').setRequired(true))
+    .setDefaultMemberPermissions(MOD.ModerateMembers),
+  new SlashCommandBuilder().setName('slowmode').setDescription('Mode lent du salon (0 = désactivé)')
+    .addIntegerOption(o => o.setName('secondes').setDescription('0-21600').setRequired(true).setMinValue(0).setMaxValue(21600))
+    .setDefaultMemberPermissions(MOD.ManageChannels),
+  new SlashCommandBuilder().setName('lock').setDescription('Verrouiller le salon (personne ne peut écrire)')
+    .setDefaultMemberPermissions(MOD.ManageChannels),
+  new SlashCommandBuilder().setName('unlock').setDescription('Déverrouiller le salon')
+    .setDefaultMemberPermissions(MOD.ManageChannels),
+  new SlashCommandBuilder().setName('poll').setDescription('Créer un sondage 👍 / 👎')
+    .addStringOption(o => o.setName('question').setDescription('Question').setRequired(true).setMaxLength(300)),
 ].map(c => c.toJSON());
 
 // ---------- helpers ----------
@@ -493,6 +516,68 @@ client.on('interactionCreate', async i => {
       case 'technews': {
         await i.deferReply();
         return i.editReply({ embeds: [new EmbedBuilder().setTitle('📰 Actus tech').setDescription(await topNews()).setColor(0x3498db)] });
+      }
+      case 'ping': return i.reply(`🏓 Pong ! API : **${client.ws.ping} ms** · réponse : **${Date.now() - i.createdTimestamp} ms**`);
+      case 'avatar': {
+        const u = i.options.getUser('membre') || i.user;
+        return i.reply({ embeds: [new EmbedBuilder().setTitle(`Avatar de ${u.tag}`).setColor(0x3498db).setImage(u.displayAvatarURL({ size: 1024 }))] });
+      }
+      case 'userinfo': {
+        const u = i.options.getUser('membre') || i.user;
+        const m = i.options.getMember('membre') || (u.id === i.user.id ? i.member : null);
+        const roles = m ? m.roles.cache.filter(r => r.id !== i.guild.id).sort((a, b) => b.position - a.position).map(r => r.toString()).slice(0, 15).join(' ') || 'Aucun' : 'Pas sur le serveur';
+        const e = new EmbedBuilder().setTitle(`👤 ${u.tag}`).setColor(0x9b59b6).setThumbnail(u.displayAvatarURL({ size: 256 }))
+          .addFields(
+            { name: 'ID', value: u.id, inline: true },
+            { name: 'Compte créé', value: `<t:${Math.floor(u.createdTimestamp / 1000)}:R>`, inline: true },
+            { name: 'A rejoint', value: m?.joinedTimestamp ? `<t:${Math.floor(m.joinedTimestamp / 1000)}:R>` : '—', inline: true },
+            { name: 'VIP', value: isVip(u.id, i.guild.id) ? `jusqu'au ${new Date(db.vips[i.guild.id][u.id]).toLocaleDateString('fr-FR')}` : 'Non', inline: true },
+            { name: 'Warns actifs', value: String(activeWarns(i.guild.id, u.id).length), inline: true },
+            { name: 'Bot', value: u.bot ? 'Oui' : 'Non', inline: true },
+            { name: 'Rôles', value: roles.slice(0, 1000) },
+          );
+        return i.reply({ embeds: [e] });
+      }
+      case 'unban': {
+        const id = String(opt('id')).trim();
+        if (!/^\d{15,25}$/.test(id)) return i.reply({ content: 'ID invalide.', flags: MessageFlags.Ephemeral });
+        await i.deferReply();
+        const ok = await i.guild.members.unban(id, `Par ${i.user.tag}`).then(() => true, () => false);
+        if (ok) log(i.guild, `🔓 <@${id}> débanni par ${i.user.tag}`);
+        return i.editReply(ok ? `✅ <@${id}> a été débanni.` : 'Cet utilisateur n\'est pas banni (ou ID introuvable).');
+      }
+      case 'untimeout': {
+        const m = target();
+        if (!m?.moderatable) return i.reply({ content: 'Impossible de modifier ce membre.', flags: MessageFlags.Ephemeral });
+        await i.deferReply();
+        await m.timeout(null, `Par ${i.user.tag}`);
+        log(i.guild, `🔊 ${m.user.tag} unmute par ${i.user.tag}`);
+        return i.editReply(`🔊 ${m.user.tag} peut de nouveau parler.`);
+      }
+      case 'clearwarns': {
+        const u = i.options.getUser('membre');
+        const n = activeWarns(i.guild.id, u.id).length;
+        warnsOf(i.guild.id)[u.id] = []; save();
+        log(i.guild, `🧽 Warns de ${u.tag} effacés (${n}) par ${i.user.tag}`);
+        return i.reply(`🧽 ${n} warn(s) effacé(s) pour ${u.tag}.`);
+      }
+      case 'slowmode': {
+        await i.deferReply();
+        await i.channel.setRateLimitPerUser(opt('secondes'), `Par ${i.user.tag}`);
+        return i.editReply(opt('secondes') ? `🐌 Mode lent : **${opt('secondes')} s** dans ce salon.` : '🐌 Mode lent désactivé.');
+      }
+      case 'lock': case 'unlock': {
+        const lock = i.commandName === 'lock';
+        await i.deferReply();
+        await i.channel.permissionOverwrites.edit(i.guild.roles.everyone, { SendMessages: lock ? false : null }, { reason: `Par ${i.user.tag}` });
+        log(i.guild, `${lock ? '🔒' : '🔓'} ${i.channel} ${lock ? 'verrouillé' : 'déverrouillé'} par ${i.user.tag}`);
+        return i.editReply(lock ? '🔒 Salon verrouillé.' : '🔓 Salon déverrouillé.');
+      }
+      case 'poll': {
+        const msg = await i.reply({ embeds: [new EmbedBuilder().setTitle('📊 Sondage').setDescription(`**${opt('question')}**`).setColor(0xf39c12).setFooter({ text: `Par ${i.user.tag}` })], fetchReply: true });
+        await msg.react('👍').catch(() => {});
+        await msg.react('👎').catch(() => {});
+        return;
       }
       case 'ask': {
         const admin = i.memberPermissions?.has(MOD.Administrator);
